@@ -681,6 +681,63 @@ def test_put_session_guard_survives_reformatting() -> None:
     ]
 
 
+def _coordinator_outlasts_children(source: str) -> None:
+    """Every coordinator wait must end after the child-side deadline it is waiting on.
+
+    When the coordinator gives up first, the child's own error line is never read and the
+    failure log only says ``EOF/timeout``. On failure the coordinator must also report how
+    each child ended before the SIGTERM cleanup discards that.
+    """
+    def seconds(pattern: str) -> int:
+        match = re.search(pattern, source, re.DOTALL)
+        assert match is not None, pattern
+        return int(match.group(1))
+
+    cache_verify = seconds(
+        r'put_ready_prefix\.size\(\)\)\);\s*'
+        r'const auto deadline = Clock::now\(\) \+ std::chrono::seconds\((\d+)\);')
+    coordinator_visibility = seconds(
+        r'auto run_visibility = .*?'
+        r'std::min\(repetition_deadline, Clock::now\(\) \+ std::chrono::seconds\((\d+)\)\)')
+    assert coordinator_visibility > cache_verify
+
+    child_drain = seconds(
+        r'release_ticks\.load\(std::memory_order_acquire\)\)\)\s*\+\s*'
+        r'std::chrono::seconds\((\d+)\)')
+    cache_drain = seconds(
+        r'Clock::time_point\(std::chrono::nanoseconds\(release_ticks\)\) \+ '
+        r'std::chrono::seconds\((\d+)\)')
+    coordinator_throughput = seconds(
+        r'"THROUGHPUT_RELEASE " \+ std::to_string\(trial\)\)\)\s*'
+        r'throw std::runtime_error\("throughput release failed"\);.*?'
+        r'const auto sample_deadline = Clock::now\(\) \+ std::chrono::seconds\((\d+)\);')
+    assert coordinator_throughput > max(child_drain, cache_drain)
+
+    failure = source[source.index('std::cerr << "process benchmark failure: "'):]
+    failure = failure[:failure.index('::kill(pid, SIGTERM)')]
+    for needed in ('WIFEXITED(status)', 'WEXITSTATUS(status)', 'WIFSIGNALED(status)',
+                   'WTERMSIG(status)', 'still running', 'pending output',
+                   'report_child("node", node);', 'report_child("writer", writer);',
+                   'report_child("cache", cache);'):
+        assert needed in failure, needed
+
+
+def test_coordinator_waits_outlast_child_deadlines() -> None:
+    source = (ROOT / 'tests/bench/process_bench.cpp').read_text(encoding='utf-8')
+    _coordinator_outlasts_children(source)
+    # The guard must fail when any half is reverted.
+    visibility = 'std::min(repetition_deadline, Clock::now() + std::chrono::seconds(15))'
+    throughput = 'const auto sample_deadline = Clock::now() + std::chrono::seconds(75);'
+    for reverted in (
+        source.replace(visibility, visibility.replace('(15)', '(10)')),
+        source.replace(throughput, throughput.replace('(75)', '(60)')),
+        source.replace('report_child("cache", cache);', ''),
+    ):
+        assert reverted != source
+        with pytest.raises(AssertionError):
+            _coordinator_outlasts_children(reverted)
+
+
 def main() -> None:
     for test in (
         test_expected_artifacts_exist, test_decimal_statistics_are_exact,
@@ -688,6 +745,7 @@ def main() -> None:
         test_trial_zero_cache_ready_requires_unambiguous_sentinel,
         test_policy_and_workload_fences,
         test_put_session_guard_survives_reformatting,
+        test_coordinator_waits_outlast_child_deadlines,
     ):
         test()
     print("benchmark contract tests passed")
