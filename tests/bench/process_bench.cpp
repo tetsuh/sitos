@@ -1241,7 +1241,8 @@ int CoordinatorMain(const char* self, const std::string& output, const std::stri
     auto run_visibility = [&](std::size_t repetition, std::size_t sample,
                               Clock::time_point repetition_deadline) {
       const auto index = repetition == 0 ? sample : 20 + (repetition - 1) * 200 + sample;
-      const auto deadline = std::min(repetition_deadline, Clock::now() + std::chrono::seconds(10));
+      // Outlast the cache's own 10-second verify deadline so its N09_ERROR reaches us.
+      const auto deadline = std::min(repetition_deadline, Clock::now() + std::chrono::seconds(15));
       WriteLine(writer.input, "PUT " + n09_sid + " " + std::to_string(index));
       const auto sample_response = ReadLineUntil(writer.output, deadline);
       const auto prefix = "PUT_SAMPLE " + N09Index(index) + " ";
@@ -1296,7 +1297,9 @@ int CoordinatorMain(const char* self, const std::string& output, const std::stri
         throw std::runtime_error("throughput producer readiness failed: " + ready);
       if (!WriteLine(writer.input, "THROUGHPUT_RELEASE " + std::to_string(trial)))
         throw std::runtime_error("throughput release failed");
-      const auto sample_deadline = Clock::now() + std::chrono::seconds(60);
+      // Outlast the writer's and cache's release+60 s drain deadline so their
+      // THROUGHPUT_ERROR reason reaches us instead of an empty line.
+      const auto sample_deadline = Clock::now() + std::chrono::seconds(75);
       const auto sample = ReadLineUntil(writer.output, sample_deadline);
       if (sample.rfind("THROUGHPUT_SAMPLE ", 0) != 0)
         throw std::runtime_error("throughput drain/timing failed: " + sample);
@@ -1395,6 +1398,36 @@ int CoordinatorMain(const char* self, const std::string& output, const std::stri
     return error ? 41 : 0;
   } catch (const std::exception& error) {
     std::cerr << "process benchmark failure: " << error.what() << '\n';
+    // Say whether each child crashed, exited or hung, and print what it was still
+    // writing, before the SIGTERM below discards it.
+    const auto report_child = [](std::string_view name, Child& child) {
+      if (child.pid <= 0) return;
+      std::string pending;
+      if (child.output >= 0) {
+        const auto drain_deadline = Clock::now() + std::chrono::seconds(2);
+        for (auto line = ReadLineUntil(child.output, drain_deadline); !line.empty();
+             line = ReadLineUntil(child.output, drain_deadline))
+          pending += (pending.empty() ? "" : " | ") + line;
+      }
+      int status = 0;
+      const auto result = ::waitpid(child.pid, &status, WNOHANG);
+      std::cerr << "  " << name << " (pid " << child.pid << "): ";
+      if (result == child.pid) {
+        child.pid = -1;
+        if (WIFEXITED(status))
+          std::cerr << "exited " << WEXITSTATUS(status);
+        else if (WIFSIGNALED(status))
+          std::cerr << "killed by signal " << WTERMSIG(status);
+        else
+          std::cerr << "stopped";
+      } else {
+        std::cerr << "still running";
+      }
+      std::cerr << "; pending output: " << (pending.empty() ? "(none)" : pending) << '\n';
+    };
+    report_child("node", node);
+    report_child("writer", writer);
+    report_child("cache", cache);
     if (control[0] >= 0) ::close(control[0]);
     if (control[1] >= 0) ::close(control[1]);
     if (node_control[0] >= 0) ::close(node_control[0]);
