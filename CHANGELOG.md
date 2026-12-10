@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/tetsuh/sitos/compare/v0.1.3...v0.1.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **bench:** let process benchmark children report their failure ([#245](https://github.com/tetsuh/sitos/issues/245)) ([d6e8ff6](https://github.com/tetsuh/sitos/commit/d6e8ff614d7858761311a97da715085ebd46ea3b))
+
 ## [0.1.3](https://github.com/tetsuh/sitos/compare/v0.1.2...v0.1.3) (2026-10-11)
 
 
