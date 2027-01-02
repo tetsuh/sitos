@@ -88,6 +88,12 @@ with sitos.ParamCache(prefix="demo") as cache:
 `writer.py` prints `240.0`, and `reader.py` prints `240.0 sharp`. Use a different `prefix` to keep
 independent deployments apart on the same network.
 
+These scripts write before the reader attaches. If values also change while readers are attached, note
+a [known issue](https://github.com/tetsuh/sitos/issues/248): an update written while processes are
+still connecting can be missing from a cache without an error. The
+[Python API document](https://github.com/tetsuh/sitos/blob/main/docs/05_api_python.md) describes the
+workarounds.
+
 ## Core components
 
 The [architecture document](https://github.com/tetsuh/sitos/blob/main/docs/02_architecture.md)

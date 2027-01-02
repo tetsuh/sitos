@@ -567,6 +567,11 @@ then live samples. A failed declaration, Get, or reply decode rolls back the can
 the cache detached and retryable. A valid session with zero replies (including an unknown session,
 which this protocol cannot distinguish from an empty one) attaches as an empty cache.
 
+This order covers only samples that reach the cache. An update that another process writes while the
+processes are still connecting can reach the StorageNode but not the cache, and nothing reports the
+gap. This is a known defect ([#248](https://github.com/tetsuh/sitos/issues/248)); [05](05_api_python.md) §2.3 lists
+the workarounds.
+
 ParamCache is session-only: applications normally create the session before attaching, but
 Attach validates only the session-id syntax. The current protocol does not perform a session
 existence preflight, so an unknown or empty session may attach successfully with an empty cache.
