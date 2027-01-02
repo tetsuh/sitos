@@ -816,6 +816,38 @@ class PublicDocumentationTest(unittest.TestCase):
         self.assertIn("Sessions created by the Python `StorageNode` have no buffer routes", node)
         self.assertIn("`CreateSession(sid, SessionOptions)`", node)
 
+    def test_lost_update_known_issue_contract(self) -> None:
+        issue = "https://github.com/tetsuh/sitos/issues/248"
+
+        def section(path: str, start: str, end: str) -> str:
+            text = (ROOT / path).read_text(encoding="utf-8")
+            self.assertEqual(text.count(start), 1, f"{path}: {start}")
+            return " ".join(text.split(start)[1].split(end)[0].split())
+
+        python = section("docs/05_api_python.md", "### 2.3 ParamCache", "\n### ")
+        for fact in (
+            "**Known issue:",
+            issue,
+            "`stale` stays `False`",
+            "Write before `attach`",
+            "Connect in client mode",
+            "`detach` and `attach` again",
+            '"mode": "client"',
+        ):
+            self.assertIn(fact, python)
+
+        cpp = section("docs/04_api_cpp.md", "## 5. ParamCache", "\n## ")
+        for fact in ("**Known issue:", issue, "`IsStale()` stays false"):
+            self.assertIn(fact, cpp)
+
+        architecture = section("docs/02_architecture.md", "ParamCache::Attach(sid):", "\n#### ")
+        self.assertIn("only samples that reach the cache", architecture)
+        self.assertIn(issue, architecture)
+
+        readme = section("README.md", "## Quickstart (Python)", "\n## ")
+        self.assertIn("known issue", readme)
+        self.assertIn(issue, readme)
+
     def test_contributing_contract(self) -> None:
         path = ROOT / "CONTRIBUTING.md"
         self.assertTrue(path.is_file(), "root CONTRIBUTING.md must exist")
