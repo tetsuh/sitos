@@ -589,6 +589,15 @@ Status and message, including `OutcomeUnknown` and `Disconnected`. `Detach`, mov
 destruction, and Python `close` complete an admitted wait with `Status::Disconnected` and quiesce
 before releasing state.
 
+**Known issue: an update can be lost while processes are still connecting
+([#248](https://github.com/tetsuh/sitos/issues/248)).** When another process writes to the
+Session soon after it or the cache has started, an attached cache can miss that value for good. The
+write is still acknowledged, because the StorageNode stored the value, and `IsStale()` stays false.
+This is a defect in sitos, and it affects the default configuration. Until it is fixed, write
+parameters before `Attach`, connect every writer and every cache to the StorageNode in Zenoh client
+mode through `ClientConfig::zenoh_config_json`, or call `Detach` and `Attach` again to read the
+current values. [05](05_api_python.md) §2.3 shows the configuration.
+
 **Session liveness and recovery (Issue #20, ADR-0037).** `bool IsStale() const noexcept` is true
 while the cache is attached and not bound to a live generation of its Session: the StorageNode
 Session that served it was closed, retained, stopped, or became unreachable, or its liveliness

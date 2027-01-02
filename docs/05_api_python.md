@@ -205,6 +205,35 @@ lexical ordering, and returns an iterator over an eager owned snapshot that rema
 detach or close. Missing values, typed conversion, and Status exceptions use the same contract and
 exception classes as ParamStore.
 
+**Known issue: an update can be lost while processes are still connecting
+([#248](https://github.com/tetsuh/sitos/issues/248)).** When another process writes to the
+Session soon after it or the cache has started, an attached cache can miss that value for good. The
+write is still acknowledged, because the StorageNode stored the value; `stale` stays `False`, and no
+error is raised. Later updates arrive, but the missed one stays missing. This is a defect in sitos,
+and it affects the default configuration. Until it is fixed, use one of these workarounds:
+
+* **Write before `attach`.** `attach` reads every value that the StorageNode has already
+  acknowledged, so parameters written before the reader attaches are not affected.
+* **Connect in client mode.** When values change while caches are attached, connect every writer and
+  every cache to the StorageNode as Zenoh clients. Each update then passes through the StorageNode.
+  No loss was observed in this mode.
+* **Attach again.** `detach` and `attach` again to read the current values from the StorageNode.
+
+```python
+import json
+
+ENDPOINT = "tcp/127.0.0.1:7447"  # choose a free port; use a reachable address across hosts
+NODE = json.dumps({"mode": "peer", "listen": {"endpoints": [ENDPOINT]}})
+CLIENT = json.dumps({"mode": "client", "connect": {"endpoints": [ENDPOINT]}})
+
+# Each object runs in its own process.
+node = sitos.StorageNode(sitos.InMemoryEngine(), prefix="demo", zenoh_config_json=NODE)
+store = sitos.ParamStore(prefix="demo", zenoh_config_json=CLIENT)
+cache = sitos.ParamCache(prefix="demo", zenoh_config_json=CLIENT)
+```
+
+Do not pass `CLIENT` to a `BufferPublisher`, which rejects a custom configuration (§2.2).
+
 `detach` is idempotent and native-quiescent while leaving the object reusable. `close` is
 idempotent, terminal, stops new operation admission, waits for already-admitted binding operations,
 and returns
